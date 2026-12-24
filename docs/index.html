@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DraftRoom - fearless draft room for coaches</title>
+    <script type="module" crossorigin src="./assets/index-DtlOIcU-.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-kMJYj9C4.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">DraftRoom<span>fearless draft room</span></div>
+      <div class="controls">
+        <label>Series
+          <select id="mode">
+            <option value="fearless">Fearless</option>
+            <option value="hard-fearless">Hard fearless</option>
+            <option value="standard">Standard</option>
+          </select>
+        </label>
+        <label>Best of
+          <select id="bestof">
+            <option value="1">1</option>
+            <option value="3" selected>3</option>
+            <option value="5">5</option>
+          </select>
+        </label>
+        <button id="export">Export series</button>
+        <button id="reset">New series</button>
+      </div>
+    </header>
+    <main>
+      <section class="board">
+        <div id="games" class="games"></div>
+        <div class="sides">
+          <div class="side blue" id="blue"></div>
+          <div class="step" id="step"></div>
+          <div class="side red" id="red"></div>
+        </div>
+        <div class="reads">
+          <div id="blueRead" class="read"></div>
+          <div id="redRead" class="read"></div>
+        </div>
+      </section>
+      <aside class="pool">
+        <div class="pool-head">
+          <input id="search" type="search" placeholder="Search champion" />
+          <select id="role">
+            <option>All</option>
+            <option>Fighter</option>
+            <option>Tank</option>
+            <option>Mage</option>
+            <option>Marksman</option>
+            <option>Assassin</option>
+            <option>Support</option>
+          </select>
+        </div>
+        <div id="champs" class="champs"></div>
+      </aside>
+    </main>
+    <footer>
+      <span>League of Legends and Riot Games are trademarks of Riot Games, Inc. DraftRoom is not endorsed by Riot Games.</span>
+    </footer>
+  </body>
+</html>
