@@ -1,16 +1,22 @@
 // Draft rules engine. Pure functions only, so the whole thing is testable
-// without a browser. Fearless Draft is the reason this exists: in a series,
-// champions already used are gone for the rest of the series, and coaches keep
-// that on paper today.
+// without a browser.
+//
+// The board carries no game data of its own: a coach types the name of whatever
+// is being banned or picked, and tags its role. Everything this file enforces is
+// about the SERIES: the draft order, and which names are already spent.
 
 export type Side = "blue" | "red";
 export type ActionType = "ban" | "pick";
 export type GameMode = "standard" | "fearless" | "hard-fearless";
+export type Role = "Fighter" | "Tank" | "Mage" | "Marksman" | "Assassin" | "Support";
+
+export const ROLES: Role[] = ["Fighter", "Tank", "Mage", "Marksman", "Assassin", "Support"];
 
 export type DraftAction = {
   side: Side;
   type: ActionType;
-  championId: number | null;
+  label: string | null;
+  role: Role | null;
 };
 
 export type Game = {
@@ -24,8 +30,8 @@ export type Series = {
   games: Game[];
 };
 
-// Professional draft order for one game: 6 bans alternating, then
-// 1-2-2-2-2-1 picks, blue side first.
+// Professional draft order for one game: five bans each, alternating blue
+// first, then ten picks in the 1-2-2-2-2-1 pattern.
 export const DRAFT_ORDER: { side: Side; type: ActionType }[] = [
   { side: "blue", type: "ban" },
   { side: "red", type: "ban" },
@@ -33,10 +39,10 @@ export const DRAFT_ORDER: { side: Side; type: ActionType }[] = [
   { side: "red", type: "ban" },
   { side: "blue", type: "ban" },
   { side: "red", type: "ban" },
-  { side: "blue", type: "pick" },
-  { side: "red", type: "pick" },
-  { side: "red", type: "pick" },
-  { side: "blue", type: "pick" },
+  { side: "blue", type: "ban" },
+  { side: "red", type: "ban" },
+  { side: "blue", type: "ban" },
+  { side: "red", type: "ban" },
   { side: "blue", type: "pick" },
   { side: "red", type: "pick" },
   { side: "red", type: "pick" },
@@ -52,7 +58,7 @@ export const DRAFT_ORDER: { side: Side; type: ActionType }[] = [
 export function emptyGame(index: number): Game {
   return {
     index,
-    actions: DRAFT_ORDER.map((step) => ({ ...step, championId: null })),
+    actions: DRAFT_ORDER.map((step) => ({ ...step, label: null, role: null })),
   };
 }
 
@@ -64,19 +70,23 @@ export function gamesToWin(bestOf: 1 | 3 | 5): number {
   return bestOf === 1 ? 1 : bestOf === 3 ? 2 : 3;
 }
 
-// Champions unavailable in a given game because of what happened earlier in the series.
-// fearless: champions picked in earlier games are gone.
-// hard-fearless: champions picked or banned in earlier games are gone.
+function normalise(name: string): string {
+  return name.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+// Names unavailable in a given game because of what happened earlier in the series.
+// fearless: names picked in earlier games are gone.
+// hard-fearless: names picked or banned in earlier games are gone.
 // standard: nothing carries over.
-export function lockedFromEarlierGames(series: Series, gameIndex: number): Set<number> {
-  const locked = new Set<number>();
+export function lockedFromEarlierGames(series: Series, gameIndex: number): Set<string> {
+  const locked = new Set<string>();
   if (series.mode === "standard") return locked;
   for (const game of series.games) {
     if (game.index >= gameIndex) continue;
     for (const action of game.actions) {
-      if (action.championId === null) continue;
+      if (!action.label) continue;
       if (action.type === "pick" || series.mode === "hard-fearless") {
-        locked.add(action.championId);
+        locked.add(normalise(action.label));
       }
     }
   }
@@ -88,65 +98,83 @@ export function currentGame(series: Series): Game {
 }
 
 export function currentStep(game: Game): { side: Side; type: ActionType } | null {
-  const index = game.actions.findIndex((a) => a.championId === null);
+  const index = game.actions.findIndex((a) => a.label === null);
   if (index === -1) return null;
   return { side: game.actions[index].side, type: game.actions[index].type };
 }
 
-export function championsUsedInGame(game: Game): Set<number> {
-  const used = new Set<number>();
+export function labelsUsedInGame(game: Game): Set<string> {
+  const used = new Set<string>();
   for (const action of game.actions) {
-    if (action.championId !== null) used.add(action.championId);
+    if (action.label) used.add(normalise(action.label));
   }
   return used;
 }
 
 export type Availability = "available" | "taken" | "locked";
 
-export function availability(series: Series, gameIndex: number, championId: number): Availability {
+export function availability(series: Series, gameIndex: number, label: string): Availability {
+  if (!label.trim()) return "available";
+  const key = normalise(label);
   const game = series.games.find((g) => g.index === gameIndex);
-  if (game && championsUsedInGame(game).has(championId)) return "taken";
-  if (lockedFromEarlierGames(series, gameIndex).has(championId)) return "locked";
+  if (game && labelsUsedInGame(game).has(key)) return "taken";
+  if (lockedFromEarlierGames(series, gameIndex).has(key)) return "locked";
   return "available";
 }
 
-export function canPick(series: Series, gameIndex: number, championId: number): boolean {
+export type SlotResult = { series: Series; error: string | null };
+
+// Fill one slot. Refuses a name that is locked by an earlier game or already
+// used in this one, and says why.
+export function setSlot(
+  series: Series,
+  gameIndex: number,
+  slotIndex: number,
+  label: string,
+  role: Role | null,
+): SlotResult {
   const game = series.games.find((g) => g.index === gameIndex);
-  if (!game) return false;
-  if (currentStep(game) === null) return false;
-  return availability(series, gameIndex, championId) === "available";
+  if (!game) return { series, error: "No such game." };
+  const action = game.actions[slotIndex];
+  if (!action) return { series, error: "No such slot." };
+
+  const cleaned = label.trim();
+  if (!cleaned) {
+    const actions = game.actions.slice();
+    actions[slotIndex] = { ...action, label: null, role: null };
+    return { series: { ...series, games: series.games.map((g) => (g.index === gameIndex ? { ...g, actions } : g)) }, error: null };
+  }
+
+  const state = availability(series, gameIndex, cleaned);
+  if (state === "locked") {
+    return { series, error: `"${cleaned}" is already spent earlier in this series.` };
+  }
+  if (state === "taken" && normalise(action.label || "") !== normalise(cleaned)) {
+    return { series, error: `"${cleaned}" is already on this board.` };
+  }
+
+  const actions = game.actions.slice();
+  actions[slotIndex] = { ...action, label: cleaned, role: action.type === "pick" ? role : null };
+  return {
+    series: { ...series, games: series.games.map((g) => (g.index === gameIndex ? { ...g, actions } : g)) },
+    error: null,
+  };
 }
 
-// Apply a champion to the next open slot. Returns a new series; never mutates.
-export function applyChampion(series: Series, gameIndex: number, championId: number): Series {
-  if (!canPick(series, gameIndex, championId)) return series;
-  return {
-    ...series,
-    games: series.games.map((game) => {
-      if (game.index !== gameIndex) return game;
-      const slot = game.actions.findIndex((a) => a.championId === null);
-      const actions = game.actions.slice();
-      actions[slot] = { ...actions[slot], championId };
-      return { ...game, actions };
-    }),
-  };
+export function clearSlot(series: Series, gameIndex: number, slotIndex: number): Series {
+  const game = series.games.find((g) => g.index === gameIndex);
+  if (!game) return series;
+  const actions = game.actions.slice();
+  actions[slotIndex] = { ...actions[slotIndex], label: null, role: null };
+  return { ...series, games: series.games.map((g) => (g.index === gameIndex ? { ...g, actions } : g)) };
 }
 
 export function undoLast(series: Series, gameIndex: number): Series {
-  return {
-    ...series,
-    games: series.games.map((game) => {
-      if (game.index !== gameIndex) return game;
-      const actions = game.actions.slice();
-      for (let i = actions.length - 1; i >= 0; i -= 1) {
-        if (actions[i].championId !== null) {
-          actions[i] = { ...actions[i], championId: null };
-          break;
-        }
-      }
-      return { ...game, actions };
-    }),
-  };
+  const game = series.games.find((g) => g.index === gameIndex);
+  if (!game) return series;
+  const slot = [...game.actions].reverse().findIndex((a) => a.label !== null);
+  if (slot === -1) return series;
+  return clearSlot(series, gameIndex, game.actions.length - 1 - slot);
 }
 
 export function addGame(series: Series): Series {
@@ -162,11 +190,9 @@ export type Composition = {
   warnings: string[];
 };
 
-// A deliberately simple, explainable read on a composition. It is a coach's
-// checklist, not a prediction: it counts roles and tags and says what is missing.
-export function readComposition(
-  picks: { tags: string[] }[],
-): Composition {
+// A deliberately simple, explainable read on a composition, using the roles the
+// coach tagged. It is a checklist, not a prediction.
+export function readComposition(roles: (Role | null)[]): Composition {
   const comp: Composition = {
     damage: { physical: 0, magic: 0, mixed: 0 },
     frontline: 0,
@@ -174,16 +200,16 @@ export function readComposition(
     scaling: 0,
     warnings: [],
   };
-  for (const pick of picks) {
-    const tags = pick.tags.map((t) => t.toLowerCase());
-    if (tags.includes("fighter") || tags.includes("tank")) comp.frontline += 1;
-    if (tags.includes("tank") || tags.includes("support")) comp.engage += 1;
-    if (tags.includes("mage")) comp.damage.magic += 1;
-    else if (tags.includes("marksman") || tags.includes("assassin")) comp.damage.physical += 1;
+  const known = roles.filter(Boolean) as Role[];
+  for (const role of known) {
+    if (role === "Fighter" || role === "Tank") comp.frontline += 1;
+    if (role === "Tank" || role === "Support") comp.engage += 1;
+    if (role === "Mage") comp.damage.magic += 1;
+    else if (role === "Marksman" || role === "Assassin") comp.damage.physical += 1;
     else comp.damage.mixed += 1;
-    if (tags.includes("mage") || tags.includes("marksman")) comp.scaling += 1;
+    if (role === "Mage" || role === "Marksman") comp.scaling += 1;
   }
-  if (picks.length === 5) {
+  if (known.length === 5) {
     if (comp.frontline === 0) comp.warnings.push("No frontline: every fight starts on the back foot.");
     if (comp.damage.magic === 0) comp.warnings.push("All physical damage: one armour stack answers it.");
     if (comp.damage.physical === 0 && comp.damage.mixed === 0) comp.warnings.push("No physical threat to punish squishies.");

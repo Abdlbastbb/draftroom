@@ -36,29 +36,22 @@
           <div class="step" id="step"></div>
           <div class="side red" id="red"></div>
         </div>
+        <p id="message" class="message"></p>
         <div class="reads">
           <div id="blueRead" class="read"></div>
           <div id="redRead" class="read"></div>
         </div>
       </section>
       <aside class="pool">
-        <div class="pool-head">
-          <input id="search" type="search" placeholder="Search champion" />
-          <select id="role">
-            <option>All</option>
-            <option>Fighter</option>
-            <option>Tank</option>
-            <option>Mage</option>
-            <option>Marksman</option>
-            <option>Assassin</option>
-            <option>Support</option>
-          </select>
+        <div id="locked" class="locked-panel"></div>
+        <div class="help">
+          <h4>How it works</h4>
+          <p>Type a name into a slot and it is spent. In a fearless series a name picked in game 1 cannot be used in game 2 or 3, and this board refuses it. Hard fearless also spends the bans. Tag each pick with a role to get the composition read.</p>
         </div>
-        <div id="champs" class="champs"></div>
       </aside>
     </main>
     <footer>
-      <span>League of Legends and Riot Games are trademarks of Riot Games, Inc. DraftRoom is not endorsed by Riot Games.</span>
+      <span>DraftRoom isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. No game data, names, artwork or icons are included in this tool; every name on the board is typed by the coach.</span>
     </footer>
     <script type="module" src="/src/main.ts"></script>
   </body>

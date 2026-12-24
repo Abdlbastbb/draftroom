@@ -1,52 +1,59 @@
-import roster from "./data/champions.json";
 import {
+  ROLES,
   addGame,
-  applyChampion,
-  availability,
+  clearSlot,
   currentGame,
   currentStep,
   lockedFromEarlierGames,
   newSeries,
   readComposition,
+  setSlot,
   undoLast,
   type GameMode,
+  type Role,
   type Series,
 } from "./draft";
 
-type Champion = { id: number; key: string; name: string; tags: string[] };
-const champions = roster.champions as Champion[];
-const byId = new Map(champions.map((c) => [c.id, c]));
-
-type State = { series: Series; gameIndex: number; search: string; role: string };
-const KEY = "draftroom.series.v1";
+type State = { series: Series; gameIndex: number; message: string };
+const KEY = "draftroom.series.v2";
 
 function load(): State {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as { series: Series; gameIndex: number };
-      if (parsed.series?.games?.length) return { ...parsed, search: "", role: "All" };
+      if (parsed.series?.games?.length) return { ...parsed, message: "" };
     }
   } catch {
     /* ignore */
   }
-  return { series: newSeries("fearless", 3), gameIndex: 1, search: "", role: "All" };
+  return { series: newSeries("fearless", 3), gameIndex: 1, message: "" };
 }
 
 let state: State = load();
+const $ = (id: string) => document.getElementById(id)!;
 
 function save() {
   localStorage.setItem(KEY, JSON.stringify({ series: state.series, gameIndex: state.gameIndex }));
 }
 
-const $ = (id: string) => document.getElementById(id)!;
+function escapeAttr(value: string) {
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
 
-function championChip(id: number | null, kind: "ban" | "pick"): string {
-  if (id === null) return `<div class="slot ${kind} empty"></div>`;
-  const champ = byId.get(id);
-  const name = champ ? champ.name : `#${id}`;
-  const tags = champ ? champ.tags.join(" ") : "";
-  return `<div class="slot ${kind} filled" title="${name} (${tags})"><span>${name}</span></div>`;
+function slotInput(actionIndex: number, type: "ban" | "pick", value: string | null, role: Role | null, number: number) {
+  const placeholder = `${type === "ban" ? "Ban" : "Pick"} ${number}`;
+  const roleSelect =
+    type === "pick"
+      ? `<select class="role" data-role="${actionIndex}">
+           <option value="">role</option>
+           ${ROLES.map((r) => `<option value="${r}" ${role === r ? "selected" : ""}>${r}</option>`).join("")}
+         </select>`
+      : "";
+  return `<div class="slot ${type}">
+      <input class="slot-input" data-slot="${actionIndex}" value="${value ? escapeAttr(value) : ""}" placeholder="${placeholder}" />
+      ${roleSelect}
+    </div>`;
 }
 
 function render() {
@@ -54,38 +61,30 @@ function render() {
   const game = currentGame(series);
   const step = currentStep(game);
 
-  $("games").innerHTML = series.games
-    .map(
-      (g) =>
-        `<button class="game ${g.index === state.gameIndex ? "active" : ""}" data-game="${g.index}">Game ${g.index}</button>`,
-    )
-    .join("") +
-    (series.games.length < series.bestOf
-      ? `<button class="game add" data-add="1">+ Game ${series.games.length + 1}</button>`
-      : "");
+  $("games").innerHTML =
+    series.games
+      .map((g) => `<button class="game ${g.index === state.gameIndex ? "active" : ""}" data-game="${g.index}">Game ${g.index}</button>`)
+      .join("") +
+    (series.games.length < series.bestOf ? `<button class="game add" data-add="1">+ Game ${series.games.length + 1}</button>` : "");
 
-  const sideActions = (side: "blue" | "red") => {
-    const bans = game.actions.filter((a) => a.side === side && a.type === "ban");
-    const picks = game.actions.filter((a) => a.side === side && a.type === "pick");
+  const sideHtml = (side: "blue" | "red") => {
+    const bans = game.actions.map((a, i) => ({ a, i })).filter(({ a }) => a.side === side && a.type === "ban");
+    const picks = game.actions.map((a, i) => ({ a, i })).filter(({ a }) => a.side === side && a.type === "pick");
     return `<h3>${side === "blue" ? "Blue side" : "Red side"}</h3>
-      <div class="row">${bans.map((b) => championChip(b.championId, "ban")).join("")}</div>
-      <div class="row">${picks.map((p) => championChip(p.championId, "pick")).join("")}</div>`;
+      <div class="row">${bans.map(({ a, i }, n) => slotInput(i, "ban", a.label, a.role, n + 1)).join("")}</div>
+      <div class="row">${picks.map(({ a, i }, n) => slotInput(i, "pick", a.label, a.role, n + 1)).join("")}</div>`;
   };
 
-  $("blue").innerHTML = sideActions("blue");
-  $("red").innerHTML = sideActions("red");
+  $("blue").innerHTML = sideHtml("blue");
+  $("red").innerHTML = sideHtml("red");
   $("step").innerHTML = step
-    ? `<div class="turn">${step.side.toUpperCase()}<strong>${step.type}</strong></div>
-       <button id="undo" class="ghost">Undo</button>`
+    ? `<div class="turn">${step.side.toUpperCase()}<strong>${step.type}</strong></div><button id="undo" class="ghost">Undo</button>`
     : `<div class="turn done">Draft complete</div><button id="undo" class="ghost">Undo</button>`;
 
   const readSide = (side: "blue" | "red") => {
-    const picks = game.actions
-      .filter((a) => a.side === side && a.type === "pick" && a.championId !== null)
-      .map((a) => byId.get(a.championId!))
-      .filter(Boolean) as Champion[];
-    const read = readComposition(picks);
-    const names = picks.map((p) => p.name).join(", ") || "no picks yet";
+    const picks = game.actions.filter((a) => a.side === side && a.type === "pick");
+    const read = readComposition(picks.map((p) => p.role));
+    const names = picks.map((p) => p.label).filter(Boolean).join(", ") || "no picks yet";
     return `<h4>${side === "blue" ? "Blue" : "Red"} read</h4>
       <p class="picks">${names}</p>
       <p class="counts">frontline ${read.frontline} · engage ${read.engage} · physical ${read.damage.physical} · magic ${read.damage.magic}</p>
@@ -94,43 +93,44 @@ function render() {
   $("blueRead").innerHTML = readSide("blue");
   $("redRead").innerHTML = readSide("red");
 
-  const locked = lockedFromEarlierGames(series, state.gameIndex);
-  const used = new Set(
-    game.actions.filter((a) => a.championId !== null).map((a) => a.championId as number),
-  );
-  const q = state.search.trim().toLowerCase();
-  const pool = champions.filter((c) => {
-    if (state.role !== "All" && !c.tags.includes(state.role)) return false;
-    if (!q) return true;
-    return c.name.toLowerCase().includes(q);
-  });
+  const locked = [...lockedFromEarlierGames(series, state.gameIndex)].sort();
+  $("locked").innerHTML = locked.length
+    ? `<h4>Spent earlier in this series</h4><p class="locked-list">${locked.map((n) => `<span>${n}</span>`).join("")}</p>`
+    : `<h4>Spent earlier in this series</h4><p class="hint">Nothing yet. A name used in an earlier game will be refused here.</p>`;
 
-  $("champs").innerHTML = pool
-    .map((c) => {
-      const av = availability(series, state.gameIndex, c.id);
-      const cls = av === "available" ? "" : av;
-      const badge = av === "locked" ? `<em>locked</em>` : av === "taken" ? `<em>used</em>` : "";
-      return `<button class="champ ${cls}" data-champ="${c.id}" ${av === "available" ? "" : "disabled"}>
-        <strong>${c.name}</strong><small>${c.tags.join(" / ")}</small>${badge}</button>`;
-    })
-    .join("");
-
+  $("message").textContent = state.message;
   ($("mode") as HTMLSelectElement).value = series.mode;
   ($("bestof") as HTMLSelectElement).value = String(series.bestOf);
   save();
 }
 
-document.addEventListener("click", (event) => {
+document.addEventListener("change", (event) => {
   const target = event.target as HTMLElement;
-  const champBtn = target.closest("[data-champ]") as HTMLElement | null;
-  if (champBtn) {
-    state.series = applyChampion(state.series, state.gameIndex, Number(champBtn.dataset.champ));
+  if (target.classList.contains("slot-input")) {
+    const index = Number((target as HTMLInputElement).dataset.slot);
+    const action = currentGame(state.series).actions[index];
+    const result = setSlot(state.series, state.gameIndex, index, (target as HTMLInputElement).value, action.role);
+    state.series = result.series;
+    state.message = result.error ?? "";
     render();
     return;
   }
+  if (target.classList.contains("role")) {
+    const index = Number((target as HTMLElement).dataset.role);
+    const action = currentGame(state.series).actions[index];
+    const role = ((target as HTMLSelectElement).value || null) as Role | null;
+    state.series = setSlot(state.series, state.gameIndex, index, action.label ?? "", role).series;
+    state.message = "";
+    render();
+  }
+});
+
+document.addEventListener("click", (event) => {
+  const target = event.target as HTMLElement;
   const gameBtn = target.closest("[data-game]") as HTMLElement | null;
   if (gameBtn) {
     state.gameIndex = Number(gameBtn.dataset.game);
+    state.message = "";
     render();
     return;
   }
@@ -142,11 +142,12 @@ document.addEventListener("click", (event) => {
   }
   if (target.id === "undo") {
     state.series = undoLast(state.series, state.gameIndex);
+    state.message = "";
     render();
     return;
   }
   if (target.id === "reset") {
-    state = { series: newSeries("fearless", 3), gameIndex: 1, search: "", role: "All" };
+    state = { series: newSeries("fearless", 3), gameIndex: 1, message: "" };
     render();
     return;
   }
@@ -160,8 +161,8 @@ document.addEventListener("click", (event) => {
 });
 
 $("mode").addEventListener("change", (e) => {
-  const mode = (e.target as HTMLSelectElement).value as GameMode;
-  state.series = { ...state.series, mode };
+  state.series = { ...state.series, mode: (e.target as HTMLSelectElement).value as GameMode };
+  state.message = "";
   render();
 });
 
@@ -170,16 +171,6 @@ $("bestof").addEventListener("change", (e) => {
   const series = { ...state.series, bestOf };
   state.series = { ...series, games: series.games.slice(0, bestOf) };
   if (state.gameIndex > state.series.games.length) state.gameIndex = state.series.games.length;
-  render();
-});
-
-$("search").addEventListener("input", (e) => {
-  state.search = (e.target as HTMLInputElement).value;
-  render();
-});
-
-$("role").addEventListener("change", (e) => {
-  state.role = (e.target as HTMLSelectElement).value;
   render();
 });
 
