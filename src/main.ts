@@ -1,40 +1,46 @@
 import {
   ROLES,
   addGame,
-  clearSlot,
   currentGame,
   currentStep,
   lockedFromEarlierGames,
   newSeries,
+  parseSeries,
   readComposition,
   setSlot,
+  tendencies,
   undoLast,
   type GameMode,
   type Role,
   type Series,
 } from "./draft";
+import { canRedo, canUndo, commit, initHistory, redo, undo, type History } from "./history";
 
-type State = { series: Series; gameIndex: number; message: string };
-const KEY = "draftroom.series.v2";
+type State = { history: History; gameIndex: number; message: string };
+const KEY = "draftroom.series.v3";
+const LEGACY_KEY = "draftroom.series.v2";
 
 function load(): State {
   try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) {
+    for (const key of [KEY, LEGACY_KEY]) {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
       const parsed = JSON.parse(raw) as { series: Series; gameIndex: number };
-      if (parsed.series?.games?.length) return { ...parsed, message: "" };
+      if (parsed.series?.games?.length) {
+        return { history: initHistory(parsed.series), gameIndex: parsed.gameIndex ?? 1, message: "" };
+      }
     }
   } catch {
-    /* ignore */
+    /* ignore a corrupt save: start a fresh series */
   }
-  return { series: newSeries("fearless", 3), gameIndex: 1, message: "" };
+  return { history: initHistory(newSeries("fearless", 3)), gameIndex: 1, message: "" };
 }
 
 let state: State = load();
 const $ = (id: string) => document.getElementById(id)!;
 
 function save() {
-  localStorage.setItem(KEY, JSON.stringify({ series: state.series, gameIndex: state.gameIndex }));
+  localStorage.setItem(KEY, JSON.stringify({ series: state.history.present, gameIndex: state.gameIndex }));
 }
 
 function escapeAttr(value: string) {
@@ -56,8 +62,15 @@ function slotInput(actionIndex: number, type: "ban" | "pick", value: string | nu
     </div>`;
 }
 
+function tendencyLine(title: string, items: { label: string; count: number }[]) {
+  const body = items.length
+    ? items.map((i) => `<span>${escapeAttr(i.label)}${i.count > 1 ? ` ×${i.count}` : ""}</span>`).join("")
+    : `<em>none yet</em>`;
+  return `<p class="tendency"><strong>${title}</strong> ${body}</p>`;
+}
+
 function render() {
-  const series = state.series;
+  const series = state.history.present;
   const game = currentGame(series);
   const step = currentStep(game);
 
@@ -77,9 +90,15 @@ function render() {
 
   $("blue").innerHTML = sideHtml("blue");
   $("red").innerHTML = sideHtml("red");
-  $("step").innerHTML = step
-    ? `<div class="turn">${step.side.toUpperCase()}<strong>${step.type}</strong></div><button id="undo" class="ghost">Undo</button>`
-    : `<div class="turn done">Draft complete</div><button id="undo" class="ghost">Undo</button>`;
+
+  const undoDisabled = canUndo(state.history) ? "" : " disabled";
+  const redoDisabled = canRedo(state.history) ? "" : " disabled";
+  const turn = step ? `<div class="turn">${step.side.toUpperCase()}<strong>${step.type}</strong></div>` : `<div class="turn done">Draft complete</div>`;
+  $("step").innerHTML = `${turn}
+    <div class="history">
+      <button id="undo" class="ghost"${undoDisabled}>Undo</button>
+      <button id="redo" class="ghost"${redoDisabled}>Redo</button>
+    </div>`;
 
   const readSide = (side: "blue" | "red") => {
     const picks = game.actions.filter((a) => a.side === side && a.type === "pick");
@@ -98,30 +117,40 @@ function render() {
     ? `<h4>Spent earlier in this series</h4><p class="locked-list">${locked.map((n) => `<span>${n}</span>`).join("")}</p>`
     : `<h4>Spent earlier in this series</h4><p class="hint">Nothing yet. A name used in an earlier game will be refused here.</p>`;
 
+  const tend = tendencies(series, state.gameIndex);
+  $("tendencies").innerHTML = `<h4>Tendencies in this series</h4>
+    <p class="hint">Counted from the games on this board up to game ${state.gameIndex}.</p>
+    ${tendencyLine("Blue bans", tend.blue.bans)}
+    ${tendencyLine("Blue picks", tend.blue.picks)}
+    ${tendencyLine("Red bans", tend.red.bans)}
+    ${tendencyLine("Red picks", tend.red.picks)}`;
+
   $("message").textContent = state.message;
   ($("mode") as HTMLSelectElement).value = series.mode;
   ($("bestof") as HTMLSelectElement).value = String(series.bestOf);
   save();
 }
 
+function apply(next: Series, message = "") {
+  state.history = commit(state.history, next);
+  state.message = message;
+  render();
+}
+
 document.addEventListener("change", (event) => {
   const target = event.target as HTMLElement;
   if (target.classList.contains("slot-input")) {
     const index = Number((target as HTMLInputElement).dataset.slot);
-    const action = currentGame(state.series).actions[index];
-    const result = setSlot(state.series, state.gameIndex, index, (target as HTMLInputElement).value, action.role);
-    state.series = result.series;
-    state.message = result.error ?? "";
-    render();
+    const action = currentGame(state.history.present).actions[index];
+    const result = setSlot(state.history.present, state.gameIndex, index, (target as HTMLInputElement).value, action.role);
+    apply(result.series, result.error ?? "");
     return;
   }
   if (target.classList.contains("role")) {
     const index = Number((target as HTMLElement).dataset.role);
-    const action = currentGame(state.series).actions[index];
+    const action = currentGame(state.history.present).actions[index];
     const role = ((target as HTMLSelectElement).value || null) as Role | null;
-    state.series = setSlot(state.series, state.gameIndex, index, action.label ?? "", role).series;
-    state.message = "";
-    render();
+    apply(setSlot(state.history.present, state.gameIndex, index, action.label ?? "", role).series);
   }
 });
 
@@ -135,43 +164,85 @@ document.addEventListener("click", (event) => {
     return;
   }
   if (target.closest("[data-add]")) {
-    state.series = addGame(state.series);
-    state.gameIndex = state.series.games.length;
-    render();
+    const next = addGame(state.history.present);
+    state.gameIndex = next.games.length;
+    apply(next);
     return;
   }
   if (target.id === "undo") {
-    state.series = undoLast(state.series, state.gameIndex);
+    state.history = undo(state.history);
     state.message = "";
     render();
     return;
   }
+  if (target.id === "redo") {
+    state.history = redo(state.history);
+    state.message = "";
+    render();
+    return;
+  }
+  if (target.id === "undo-last") {
+    apply(undoLast(state.history.present, state.gameIndex));
+    return;
+  }
   if (target.id === "reset") {
-    state = { series: newSeries("fearless", 3), gameIndex: 1, message: "" };
+    state = { history: initHistory(newSeries("fearless", 3)), gameIndex: 1, message: "" };
     render();
     return;
   }
   if (target.id === "export") {
-    const blob = new Blob([JSON.stringify(state.series, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify(state.history.present, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = "draftroom-series.json";
     a.click();
+    return;
+  }
+  if (target.id === "import") {
+    ($("import-file") as HTMLInputElement).click();
   }
 });
 
-$("mode").addEventListener("change", (e) => {
-  state.series = { ...state.series, mode: (e.target as HTMLSelectElement).value as GameMode };
+document.addEventListener("keydown", (event) => {
+  const mod = event.metaKey || event.ctrlKey;
+  if (!mod) return;
+  const key = event.key.toLowerCase();
+  if (key !== "z" && key !== "y") return;
+  const wantRedo = key === "y" || (key === "z" && event.shiftKey);
+  event.preventDefault();
+  state.history = wantRedo ? redo(state.history) : undo(state.history);
   state.message = "";
   render();
 });
 
+$("import-file").addEventListener("change", async (event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  const text = await file.text();
+  const result = parseSeries(text);
+  input.value = "";
+  if (!result.series) {
+    state.message = `Import failed: ${result.error}`;
+    render();
+    return;
+  }
+  state.history = initHistory(result.series);
+  state.gameIndex = result.series.games.length;
+  state.message = `Imported ${file.name}.`;
+  render();
+});
+
+$("mode").addEventListener("change", (e) => {
+  apply({ ...state.history.present, mode: (e.target as HTMLSelectElement).value as GameMode });
+});
+
 $("bestof").addEventListener("change", (e) => {
   const bestOf = Number((e.target as HTMLSelectElement).value) as 1 | 3 | 5;
-  const series = { ...state.series, bestOf };
-  state.series = { ...series, games: series.games.slice(0, bestOf) };
-  if (state.gameIndex > state.series.games.length) state.gameIndex = state.series.games.length;
-  render();
+  const series = { ...state.history.present, bestOf };
+  const trimmed = { ...series, games: series.games.slice(0, bestOf) };
+  if (state.gameIndex > trimmed.games.length) state.gameIndex = trimmed.games.length;
+  apply(trimmed);
 });
 
 render();

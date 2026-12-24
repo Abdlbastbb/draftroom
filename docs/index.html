@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>DraftRoom - fearless draft room for coaches</title>
-    <script type="module" crossorigin src="./assets/index-2Vc0vJpJ.js"></script>
+    <script type="module" crossorigin src="./assets/index-tcKRglhC.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index-A8skDgSc.css">
   </head>
   <body>
@@ -26,6 +26,8 @@
           </select>
         </label>
         <button id="export">Export series</button>
+        <button id="import">Import series</button>
+        <input id="import-file" type="file" accept="application/json,.json" hidden />
         <button id="reset">New series</button>
       </div>
     </header>
@@ -44,6 +46,7 @@
         </div>
       </section>
       <aside class="pool">
+        <div id="tendencies" class="tendency-panel"></div>
         <div id="locked" class="locked-panel"></div>
         <div class="help">
           <h4>How it works</h4>

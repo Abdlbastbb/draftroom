@@ -25,6 +25,8 @@
           </select>
         </label>
         <button id="export">Export series</button>
+        <button id="import">Import series</button>
+        <input id="import-file" type="file" accept="application/json,.json" hidden />
         <button id="reset">New series</button>
       </div>
     </header>
@@ -43,6 +45,7 @@
         </div>
       </section>
       <aside class="pool">
+        <div id="tendencies" class="tendency-panel"></div>
         <div id="locked" class="locked-panel"></div>
         <div class="help">
           <h4>How it works</h4>

@@ -217,3 +217,92 @@ export function readComposition(roles: (Role | null)[]): Composition {
   }
   return comp;
 }
+
+export type Tendency = { label: string; count: number };
+export type SideTendencies = { bans: Tendency[]; picks: Tendency[] };
+
+function topEntries(counts: Map<string, number>): Tendency[] {
+  return [...counts.entries()]
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+    .slice(0, 3);
+}
+
+// What each side has actually done in this series so far. Counts come only from
+// the games on this board; nothing is estimated.
+export function tendencies(series: Series, uptoGameIndex: number): Record<Side, SideTendencies> {
+  const bans: Record<Side, Map<string, number>> = { blue: new Map(), red: new Map() };
+  const picks: Record<Side, Map<string, number>> = { blue: new Map(), red: new Map() };
+  for (const game of series.games) {
+    if (game.index > uptoGameIndex) continue;
+    for (const action of game.actions) {
+      if (!action.label) continue;
+      const key = normalise(action.label);
+      const map = action.type === "ban" ? bans[action.side] : picks[action.side];
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+  }
+  return {
+    blue: { bans: topEntries(bans.blue), picks: topEntries(picks.blue) },
+    red: { bans: topEntries(bans.red), picks: topEntries(picks.red) },
+  };
+}
+
+export type ParseResult = { series: Series | null; error: string | null };
+
+// Read a series exported from this tool. Anything that does not match the
+// board exactly is refused with a reason instead of half-loaded.
+export function parseSeries(raw: string): ParseResult {
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return { series: null, error: "That file is not valid JSON." };
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return { series: null, error: "That file does not contain a series." };
+  }
+  const obj = data as Partial<Series>;
+  const modes: GameMode[] = ["standard", "fearless", "hard-fearless"];
+  if (!obj.mode || !modes.includes(obj.mode)) {
+    return { series: null, error: "The series mode is missing or not one this tool knows." };
+  }
+  if (obj.bestOf !== 1 && obj.bestOf !== 3 && obj.bestOf !== 5) {
+    return { series: null, error: "Best of must be 1, 3 or 5." };
+  }
+  if (!Array.isArray(obj.games) || obj.games.length === 0) {
+    return { series: null, error: "The series has no games." };
+  }
+  if (obj.games.length > obj.bestOf) {
+    return { series: null, error: "The series has more games than its best-of allows." };
+  }
+  const games: Game[] = [];
+  for (let i = 0; i < obj.games.length; i += 1) {
+    const game = obj.games[i] as Partial<Game> | undefined;
+    if (!game || !Array.isArray(game.actions) || game.actions.length !== DRAFT_ORDER.length) {
+      return { series: null, error: `Game ${i + 1} does not have ${DRAFT_ORDER.length} draft steps.` };
+    }
+    const actions: DraftAction[] = [];
+    for (let j = 0; j < DRAFT_ORDER.length; j += 1) {
+      const action = game.actions[j] as Partial<DraftAction> | undefined;
+      const expected = DRAFT_ORDER[j];
+      if (!action || action.side !== expected.side || action.type !== expected.type) {
+        return { series: null, error: `Game ${i + 1}, step ${j + 1} does not follow the draft order.` };
+      }
+      if (action.label !== null && typeof action.label !== "string") {
+        return { series: null, error: `Game ${i + 1}, step ${j + 1} has an invalid name.` };
+      }
+      if (action.role !== null && !ROLES.includes(action.role as Role)) {
+        return { series: null, error: `Game ${i + 1}, step ${j + 1} has an invalid role.` };
+      }
+      actions.push({
+        side: expected.side,
+        type: expected.type,
+        label: action.label ? action.label.trim() || null : null,
+        role: (action.role as Role | null) ?? null,
+      });
+    }
+    games.push({ index: i + 1, actions });
+  }
+  return { series: { mode: obj.mode, bestOf: obj.bestOf, games }, error: null };
+}

@@ -26,6 +26,12 @@ no names, no artwork and no icons.
   physical damage, no engage.
 - **Spent list.** Every name already spent earlier in the series, in one place,
   so the coach can see what is left.
+- **Undo and redo.** Ctrl/Cmd+Z takes back a mistyped name, Ctrl/Cmd+Shift+Z puts
+  it back, and the whole board is restored, fearless lockouts included.
+- **Import.** Load a series JSON exported from this tool. A file that does not
+  match the board is refused with the reason, not half-loaded.
+- **Tendencies.** Each side's most-banned and most-picked names across the games
+  played so far, counted only from this series.
 - **Export.** The whole series as JSON, so it can go into a team document.
 
 ## Run it
