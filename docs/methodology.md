@@ -60,12 +60,6 @@ enters.
 
 ## Tooling
 
-JetBrains tools used, and what each did:
-
-- **JetBrains Air** - the environment the project was developed in: project
-  setup, file edits, and the agent sessions that produced the draft engine and
-  the board.
-- **WebStorm** - TypeScript review: inspections on `src/draft.ts` and
-  `src/main.ts`, and running the test suite from the IDE.
-
-Evidence (screenshots and inspection output) sits in `docs/`.
+This section is filled in from what was actually used, with screenshots, before
+submission. The project must be built with at least one JetBrains tool; the
+environment and its evidence go here.
