@@ -1,0 +1,19 @@
+{
+  "name": "draftroom",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "DraftRoom - a fearless-draft room for League of Legends coaches: series state, fearless lockouts, and a composition read.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "champs": "node scripts/gen-champs.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "vite": "^6.0.5",
+    "vitest": "^2.1.8"
+  }
+}
