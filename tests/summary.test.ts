@@ -17,14 +17,14 @@ describe("formatSummary", () => {
   it("preserves names, lists every game, and sorts earlier fearless picks", () => {
     let series = newSeries();
     series = setSlot(series, 1, 0, "Banned", null).series;
-    series = setSlot(series, 1, 10, "Zed", null).series;
-    series = setSlot(series, 1, 11, "Ahri", null).series;
+    series = setSlot(series, 1, 10, "Marble", null).series;
+    series = setSlot(series, 1, 11, "Nimbus", null).series;
     series = addGame(series);
     series = setSlot(series, 2, 1, "Current", null).series;
     const result = formatSummary(series);
-    expect(result).toContain("Blue bans: Banned, -, -, -, -\nBlue picks: Zed, -, -, -, -\nRed bans: -, -, -, -, -\nRed picks: Ahri, -, -, -, -");
+    expect(result).toContain("Blue bans: Banned, -, -, -, -\nBlue picks: Marble, -, -, -, -\nRed bans: -, -, -, -, -\nRed picks: Nimbus, -, -, -, -");
     expect(result).toContain("Game 2\nBlue bans: -, -, -, -, -\nBlue picks: -, -, -, -, -\nRed bans: Current, -, -, -, -");
-    expect(result.endsWith("Spent earlier in this series: Ahri, Zed")).toBe(true);
+    expect(result.endsWith("Spent earlier in this series: Marble, Nimbus")).toBe(true);
   });
 
   it("respects standard and hard-fearless lockout rules", () => {

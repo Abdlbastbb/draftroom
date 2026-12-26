@@ -32,6 +32,7 @@ no names, no artwork and no icons.
   match the board is refused with the reason, not half-loaded.
 - **Tendencies.** Each side's most-banned and most-picked names across the games
   played so far, counted only from this series.
+- **Copy summary.** One button copies the whole series as plain text, game by game, with the spent names listed at the end, so it can be pasted straight into a team chat.
 - **Export.** The whole series as JSON, so it can go into a team document.
 
 ## Run it
