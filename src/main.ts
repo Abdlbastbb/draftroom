@@ -15,6 +15,7 @@ import {
   type Series,
 } from "./draft";
 import { canRedo, canUndo, commit, initHistory, redo, undo, type History } from "./history";
+import { formatSummary } from "./summary";
 
 type State = { history: History; gameIndex: number; message: string };
 const KEY = "draftroom.series.v3";
@@ -188,6 +189,19 @@ document.addEventListener("click", (event) => {
   if (target.id === "reset") {
     state = { history: initHistory(newSeries("fearless", 3)), gameIndex: 1, message: "" };
     render();
+    return;
+  }
+  if (target.id === "copy-summary") {
+    const summary = formatSummary(state.history.present);
+    void (async () => {
+      try {
+        await navigator.clipboard.writeText(summary);
+        state.message = "Summary copied to clipboard.";
+      } catch {
+        state.message = "Could not copy summary to clipboard.";
+      }
+      render();
+    })();
     return;
   }
   if (target.id === "export") {
